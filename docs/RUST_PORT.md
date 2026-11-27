@@ -171,6 +171,87 @@ c-abi,proactor --target <triple>` (or strict Clippy). This is compilation only;
 link/run the full CMake engine to validate the native host. CI explicitly lints
 both configurations and retains native CMake parity lanes.
 
+## Speech from Rust (2026-11-27)
+
+Jay, 2026-11-27: "make this world a better place". Rust users had asked for
+a Rust API over an engine that matches C (the 11-18 open item on the pudding
+board); this is that API.
+
+**The `engine` feature** builds the whole engine with Cargo alone.
+`build.rs` compiles the C side, the same 23 files a CMake `USE_RUST_CORE`
+build compiles (bridges into Rust and read-only tables; no C logic), with a
+`config.h` it writes for the target, and turns on `espeak_native_host`.
+CMake builds never enable the feature: they compile the C side themselves,
+as before. `engine` without `proactor` reads with `std::fs`; with it, through
+loadngo's proactor. Both are tested.
+
+**`speech`** (`rust/speech.rs`) is the safe interface:
+
+- `Speaker::phonemize(text, format)`: one `Clause` per clause the engine
+  reads (`espeak_TextToPhonemesWithTerminator`), in IPA or eSpeak's ASCII
+  names, with a separator or tie character; each clause's `Terminator` gives
+  its punctuation (`. ? ! , : ;`, as Piper's phonemizer maps them), its
+  intonation, whether it ends a sentence and its pause. `phonemes(text)` is
+  the clauses joined by spaces.
+- `Speaker::synthesize(text)` and `synthesize_ssml`: 16-bit samples, the
+  sample rate, and word, sentence, mark, audio, end and phoneme events at
+  their sample offsets; `Speech::to_wav`. The flags are the command-line
+  program's (`[[ ]]` phoneme input, end pause), with UTF-8 text.
+- Voice (any `espeak-ng -v` name, variants included), rate, volume, pitch,
+  range, word gap, a random seed, phoneme events; `voices()`; `version()`.
+- `compile_data(sources, out, languages)` builds `espeak-ng-data` as CMake's
+  `data` target does: intonations, phoneme data and one dictionary per
+  language, from copies under `out` (the sources are never written), with the
+  compilers' messages in `out/compile.log`. `LANGUAGES` is CMake's list;
+  `source_tree()` is this crate's own sources.
+
+The engine's state is process-wide, so one engine serves a process: every call
+takes a process-wide lock and runs to completion on the calling thread. A
+`Speaker` holds only its settings and applies them before each call; the voice
+is reloaded only when it changes (a voice load reads its dictionary). One data
+directory per process (`Error::DataInUse`); `compile_data` before the engine
+first speaks (`Error::EngineStarted`). Hosts with a proactor should call from
+their bounded worker path; the interface starts no thread and polls nothing.
+
+**State between calls.** A synthesis leaves a little state behind, in the
+original C engine as here: one sentence spoken three times in one process
+gives 30,557, 30,562 and 30,566 samples from a USE_RUST_CORE=OFF build of the
+retained C, and the same from the Rust engine through `speech`. A seed
+therefore repeats a call exactly only after the same history; the first
+synthesis after the engine starts gives what `espeak-ng -D` gives. The
+shell tests' WAV hashes are each a fresh process's first synthesis, so
+`tests/speech.rs` runs each of those cases in a fresh process too.
+
+**Checked (macOS, arm64):** `cargo test --features engine --test speech`, 15
+tests, against eSpeak NG's own expectations and the retained C engine:
+
+- all 11 WAV hashes of `tests/variants.test` and `tests/klatt.test` (each as
+  `espeak-ng -D --stdout` writes it), formant and Klatt voices;
+- the phonemes of eight `test_phon en` cases (pronunciation, translation,
+  cardinal numbers, dictionary flags, `--sep`);
+- clause phonemes and raw terminators for a six-clause sentence, the tie
+  character, and a six-call sequence of voices and settings (39,910 16,412
+  40,129 40,354 40,205 40,149 samples), each equal to what the same calls to
+  the retained C engine give (2026-11-27);
+- word, sentence, phoneme and SSML mark events; settings that stay with their
+  speaker; voice listing; the errors;
+- `compile_data`'s `phontab`, `phonindex`, `phondata`, `phondata-manifest`,
+  `intonations` and `en_dict` are byte for byte those of the CMake Rust-core
+  build and of the C-oracle build.
+
+Six deliberate breaks of `speech.rs` (end pause, settings, voice cache,
+punctuation, word events, data-directory identity) were each caught. Also:
+`cargo test --locked --all-features` (568 unit tests, 3 of them new; every
+integration test); clippy 1.100 and 1.99 with `-D warnings` in CI's
+configurations and in `engine`, `engine,proactor` and `c-abi`; a check of
+the engine for `aarch64-apple-ios`; the CMake Rust-core build and CTest.
+
+**Not done or not checked:** Linux and Windows only through CI's Cargo lanes;
+no Android, iOS or 32-bit run; no MBROLA or asynchronous mode in the `engine`
+feature; no playback (the samples are the caller's); no streaming of samples
+as they are made; not on crates.io (`publish = false`; the data sources are
+about 63 MB, past crates.io's limit, and publishing is Jay's call).
+
 ## Proactor contract
 
 Enable `proactor` and pass the host's `ProactorHandle<P>` to

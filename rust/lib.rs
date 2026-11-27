@@ -99,6 +99,8 @@ pub mod sound_icons;
 pub mod spect_compile;
 pub mod spect_file;
 pub mod spectrum;
+#[cfg(feature = "engine")]
+pub mod speech;
 pub mod speech_player;
 pub mod speed;
 pub mod splayer;

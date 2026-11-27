@@ -331,12 +331,14 @@ mod imp {
         io::{Seek, SeekFrom, Write},
         sync::Arc,
     };
-    pub type Registration = ();
+    /// Nothing to register without the proactor (a unit struct rather than
+    /// `()`, so that binding it is not a unit `let`).
+    pub struct Registration;
     pub fn writer_ready() -> io::Result<()> {
         Ok(())
     }
     pub fn register(_: Arc<File>) -> io::Result<Registration> {
-        Ok(())
+        Ok(Registration)
     }
     pub fn write(file: &Arc<File>, _: &Registration, offset: u64, bytes: &[u8]) -> io::Result<()> {
         let mut file = &**file;

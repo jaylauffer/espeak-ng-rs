@@ -94,6 +94,32 @@ See [Rust port status and build instructions](docs/RUST_PORT.md), including
 native resident asset loading through loadngo's proactor and optional NPU
 capability integration.
 
+### From Rust
+
+With the `engine` feature, Cargo alone builds the whole engine, with no CMake
+step, and `espeak_ng_rs::speech` speaks through it: text to phonemes (IPA or
+eSpeak's own names) clause by clause with each clause's punctuation, text to
+16-bit samples with word, sentence, mark and phoneme events, the voice list,
+and compiling `espeak-ng-data` from this repository's sources. The crate is
+not on crates.io; take it from this repository:
+
+```toml
+espeak-ng-rs = { git = "https://github.com/jaylauffer/espeak-ng-rs", branch = "dev", features = ["engine"] }
+```
+
+```rust
+use espeak_ng_rs::speech::{compile_data, source_tree, Speaker};
+
+let data = compile_data(source_tree(), "target/espeak-data", &["en"])?;
+let speaker = Speaker::new(&data)?.with_voice("en-us")?;
+println!("{}", speaker.phonemes("Hello world.")?); // həlˈoʊ wˈɜːld
+std::fs::write("hello.wav", speaker.synthesize("Hello world.")?.to_wav())?;
+```
+
+`cargo run --release --features engine --example speak -- "Hello world."`
+does the same from the command line. What it does and how it was checked:
+"Speech from Rust" in [docs/RUST_PORT.md](docs/RUST_PORT.md).
+
 - [Features](#features)
 - [Supported languages](docs/languages.md)
 - [Documentation](#documentation)

@@ -1014,7 +1014,9 @@ the state's C names, such as `voice`, are not exported.
 22. **Windows SAPI:** `src/windows/com/ttsengine.cpp` (282).
 23. **Emscripten:** `emscripten/espeakng_glue.cpp` (123) and JavaScript glue.
 
-These call the C API; they move to a Rust API once one exists.
+These call the C API. A Rust API exists since 2026-11-27 (`speech` with the
+`engine` feature; "Speech from Rust" in `RUST_PORT.md`); the front ends stay
+on the C API (Jay, 10-30).
 
 ## F. Build and retirement
 
