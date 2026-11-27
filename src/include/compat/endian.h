@@ -20,7 +20,14 @@
 #define ENDIAN_H_COMPAT_SHIM
 #pragma once
 
-#if __has_include_next(<endian.h>)
+/* MSVC has no __has_include_next and, from 14.52, refuses it in #if. */
+#ifdef __has_include_next
+#	if __has_include_next(<endian.h>)
+#		define ENDIAN_H_COMPAT_SYSTEM 1
+#	endif
+#endif
+
+#ifdef ENDIAN_H_COMPAT_SYSTEM
 #	pragma GCC system_header // Silence "warning: #include_next is a GCC extension"
 #	include_next <endian.h>
 #elif __has_include(<sys/endian.h>)

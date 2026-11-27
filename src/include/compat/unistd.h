@@ -19,7 +19,14 @@
 #ifndef UNISTD_H_COMPAT_SHIM
 #define UNISTD_H_COMPAT_SHIM
 
+/* MSVC has no __has_include_next and, from 14.52, refuses it in #if. */
+#ifdef __has_include_next
 #if __has_include_next(<unistd.h>)
+#define UNISTD_H_COMPAT_SYSTEM 1
+#endif
+#endif
+
+#ifdef UNISTD_H_COMPAT_SYSTEM
 #pragma GCC system_header // Silence "warning: #include_next is a GCC extension"
 #include_next <unistd.h>
 #endif
