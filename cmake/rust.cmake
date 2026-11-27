@@ -196,9 +196,10 @@ if(WIN32)
   # rustc --print native-static-libs for the MSVC targets lists ntdll,
   # kernel32, userenv, ws2_32, dbghelp and windows.0.52.0.lib (the windows
   # crates' own import library); of the latter, windows-core's
-  # RoOriginateErrorW comes from runtimeobject.
+  # RoOriginateErrorW comes from runtimeobject. From Rust 1.100 it also
+  # lists synchronization (std's WaitOnAddress and WakeByAddress*).
   set_property(TARGET espeak-rust-core PROPERTY INTERFACE_LINK_LIBRARIES
-    "advapi32;bcrypt;dbghelp;kernel32;ntdll;runtimeobject;userenv;ws2_32")
+    "advapi32;bcrypt;dbghelp;kernel32;ntdll;runtimeobject;synchronization;userenv;ws2_32")
 else()
   set_property(TARGET espeak-rust-core PROPERTY INTERFACE_LINK_LIBRARIES
     "${CMAKE_DL_LIBS};Threads::Threads;m")
