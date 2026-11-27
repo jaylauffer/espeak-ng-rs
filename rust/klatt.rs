@@ -481,8 +481,8 @@ impl Klatt {
             out += self.resonators[10].filter(parallel, false);
             let source = frication + parallel - self.glottal_last;
             self.glottal_last = parallel;
-            for i in 12..=16 {
-                out = self.resonators[i].filter(source, false) - out;
+            for resonator in &mut self.resonators[12..=16] {
+                out = resonator.filter(source, false) - out;
             }
             out = self.amp_bypass * source - out;
             out = self.resonators[19].filter(out, false);

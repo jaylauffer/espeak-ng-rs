@@ -729,7 +729,9 @@ impl Wavegen {
         }
 
         if control & 1 != 0 {
-            // intermediate increments of the low harmonics
+            // intermediate increments of the low harmonics; `h` also indexes
+            // `current` and `htab`, and a short `harm_inc` must still panic
+            #[allow(clippy::needless_range_loop)]
             for h in 1..N_LOWHARM {
                 let now = match current {
                     Current::Separate(current) => current.get(h),

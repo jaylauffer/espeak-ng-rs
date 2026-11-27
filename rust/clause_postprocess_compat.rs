@@ -388,6 +388,8 @@ pub unsafe extern "C" fn espeak_rs_postprocess_pitch(owner: *const Translator, c
         return libc::EINVAL;
     };
     let scratch = lease.scratch();
+    // `ix` also addresses the native rows, and a short `pitch` must still panic.
+    #[allow(clippy::needless_range_loop)]
     for ix in 0..n as usize {
         // SAFETY: bounded native row pointer.
         let p = unsafe { ptr::addr_of!(phoneme_list).cast::<Entry>().add(ix) };
