@@ -312,6 +312,18 @@ static void RustAudioDiagnostic(unsigned operation, int error)
     static const char *const names[] = { "open", "reopen", "write" };
     fprintf(stderr, "audio %s error: %s\n", names[operation], audio_object_strerror(my_audio, error));
 }
+#if !USE_RUST_AUDIO
+/* The table's open takes ints (rust_audio.h's signature); pcaudio's takes an
+ * enum, uint32_t and uint8_t. A call through the other type is undefined,
+ * and GCC 15 (C23 by default) refuses the initialization. */
+static int PcaudioOpen(struct audio_object *object, int format, int rate, int channels)
+{
+    return audio_object_open(object, (enum audio_object_format)format, (uint32_t)rate, (uint8_t)channels);
+}
+#define ENGINE_AUDIO_OPEN PcaudioOpen
+#else
+#define ENGINE_AUDIO_OPEN audio_object_open
+#endif
 #endif
 static const RustEngineAudio engine_audio = {
     .capabilities = (USE_ASYNC ? 1 : 0) | (HAVE_AUDIO_OUTPUT ? 2 : 0)
@@ -327,7 +339,7 @@ static const RustEngineAudio engine_audio = {
 #endif
 #if HAVE_AUDIO_OUTPUT
     .format = AUDIO_OBJECT_FORMAT_S16LE, .close = audio_object_close,
-    .open = audio_object_open, .write = audio_object_write, .diagnostic = RustAudioDiagnostic,
+    .open = ENGINE_AUDIO_OPEN, .write = audio_object_write, .diagnostic = RustAudioDiagnostic,
 #endif
 #if USE_ASYNC
     .enabled = fifo_is_command_enabled, .event_init = event_init,
