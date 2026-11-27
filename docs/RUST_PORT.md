@@ -203,7 +203,16 @@ loadngo's proactor. Both are tested.
   `data` target does: intonations, phoneme data and one dictionary per
   language, from copies under `out` (the sources are never written), with the
   compilers' messages in `out/compile.log`. `LANGUAGES` is CMake's list;
-  `source_tree()` is this crate's own sources.
+  `source_tree()` is this crate's own sources. The compilers' C API differs
+  in who closes the log stream it is given (retained C, kept by the port: the
+  intonation compiler closes it when it fails to read or write, the phoneme
+  compiler when it finishes, the dictionary compiler never; the command-line
+  program passes stdout or stderr, which none closes), so each call gets its
+  own stream on the file and `speech` closes it only where its compiler left
+  it open. The first push wrote the dictionary compiler's messages to the
+  stream the phoneme compiler had closed: glibc aborted (CI, Linux), macOS
+  silently lost them; `every_compiler_writes_to_its_own_live_log_stream`
+  checks the log now.
 
 The engine's state is process-wide, so one engine serves a process: every call
 takes a process-wide lock and runs to completion on the calling thread. A
@@ -222,7 +231,7 @@ synthesis after the engine starts gives what `espeak-ng -D` gives. The
 shell tests' WAV hashes are each a fresh process's first synthesis, so
 `tests/speech.rs` runs each of those cases in a fresh process too.
 
-**Checked (macOS, arm64):** `cargo test --features engine --test speech`, 15
+**Checked (macOS, arm64):** `cargo test --features engine --test speech`, 16
 tests, against eSpeak NG's own expectations and the retained C engine:
 
 - all 11 WAV hashes of `tests/variants.test` and `tests/klatt.test` (each as

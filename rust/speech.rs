@@ -121,6 +121,7 @@ const PARAMETER_VOLUME: i32 = 2;
 const PARAMETER_PITCH: i32 = 3;
 const PARAMETER_RANGE: i32 = 4;
 const PARAMETER_WORD_GAP: i32 = 7;
+const STATUS_COMPILE_ERROR: i32 = 0x1000_01FF;
 const STATUS_VOICE_NOT_FOUND: i32 = 0x1000_06FF;
 // The rate the command-line program and CMake compile phoneme data at.
 const COMPILE_RATE: c_long = 22050;
@@ -997,15 +998,18 @@ pub fn compile_data(
         }
     }
 
+    // Each compiler call writes to its own stream on this file (LogStream).
     let log_path = out.join("compile.log");
-    let log = Log::create(&log_path)?;
+    fs::File::create(&log_path)?;
     let compiled = |status: i32, context: &mut *mut c_void| -> Result<()> {
         if status != 0 {
-            // SAFETY: the log is open; the context came from the engine.
-            unsafe { espeak_ng_PrintStatusCodeMessage(status, log.0, *context) };
+            if let Ok(stream) = LogStream::open(&log_path) {
+                // SAFETY: a stream of our own; the context came from the engine.
+                unsafe { espeak_ng_PrintStatusCodeMessage(status, stream.0, *context) };
+                stream.close();
+            }
         }
         clear(context);
-        log.flush();
         if status == 0 {
             Ok(())
         } else {
@@ -1020,23 +1024,36 @@ pub fn compile_data(
     let data_c = c_path(&data)?;
     let phsource_c = c_path(&phsource)?;
     let mut context = ptr::null_mut();
-    // SAFETY: NUL-terminated paths outliving the calls; the log is open; the
-    // context is ours. The intonation compiler reads `<data>/../phsource`.
+    let stream = LogStream::open(&log_path)?;
+    // SAFETY: NUL-terminated paths outliving the calls; an open stream given
+    // over to the compiler; the context is ours. The intonation compiler
+    // reads `<data>/../phsource`.
     let status = unsafe {
         espeak_ng_InitializePath(data_c.as_ptr());
-        espeak_ng_CompileIntonationPath(data_c.as_ptr(), data_c.as_ptr(), log.0, &mut context)
+        espeak_ng_CompileIntonationPath(data_c.as_ptr(), data_c.as_ptr(), stream.0, &mut context)
     };
+    // It leaves the stream open when it completes, with or without errors in
+    // the source, and closes it when it fails to read or write.
+    if status == 0 || status == STATUS_COMPILE_ERROR {
+        stream.close();
+    } else {
+        stream.give_up();
+    }
     compiled(status, &mut context)?;
+    let stream = LogStream::open(&log_path)?;
     // SAFETY: as above.
     let status = unsafe {
         espeak_ng_CompilePhonemeDataPath(
             COMPILE_RATE,
             phsource_c.as_ptr(),
             data_c.as_ptr(),
-            log.0,
+            stream.0,
             &mut context,
         )
     };
+    // It closes the stream when it finishes (whatever its status then) and
+    // when its output fails; only an early failure leaves it open.
+    stream.give_up();
     compiled(status, &mut context)?;
 
     let dir = DataDir {
@@ -1053,11 +1070,14 @@ pub fn compile_data(
         // Selecting the language may complain that its dictionary does not
         // exist yet; that is the dictionary being compiled.
         engine.select(&voice)?;
+        let stream = LogStream::open(&log_path)?;
         // SAFETY: as above; a null name compiles the selected voice's
         // dictionary into the data directory.
         let status = unsafe {
-            espeak_ng_CompileDictionary(source.as_ptr(), ptr::null(), log.0, 0, &mut context)
+            espeak_ng_CompileDictionary(source.as_ptr(), ptr::null(), stream.0, 0, &mut context)
         };
+        // The dictionary compiler never closes its stream.
+        stream.close();
         compiled(status, &mut context)?;
         // The voice was loaded before its dictionary existed.
         engine.voice = None;
@@ -1108,31 +1128,38 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The compilers' log, a C stream.
-struct Log(*mut libc::FILE);
+/// A C stream appending to the compile log, for one compiler call.
+///
+/// The compilers' public API differs in who closes the stream it is given,
+/// as eSpeak NG's C engine always has (the command-line program passes
+/// stdout or stderr, which they never close): the intonation compiler closes
+/// it when it fails to read or write, the phoneme compiler when it finishes
+/// or its output fails, the dictionary compiler never. So each call gets its
+/// own stream, and the caller says which way it ended: [`LogStream::close`]
+/// where the compiler left it open, [`LogStream::give_up`] where it closed
+/// it or may have. Nothing closes a stream on drop, so it is closed at most
+/// once; a stream an early failure left open is not reused (a bounded leak).
+struct LogStream(*mut libc::FILE);
 
-impl Log {
-    fn create(path: &Path) -> Result<Log> {
+impl LogStream {
+    fn open(path: &Path) -> Result<LogStream> {
         let name = c_path(path)?;
         // SAFETY: NUL-terminated name and mode.
-        let file = unsafe { libc::fopen(name.as_ptr(), c"w".as_ptr()) };
+        let file = unsafe { libc::fopen(name.as_ptr(), c"a".as_ptr()) };
         if file.is_null() {
             return Err(Error::Io(io::Error::last_os_error()));
         }
-        Ok(Log(file))
+        Ok(LogStream(file))
     }
 
-    fn flush(&self) {
-        // SAFETY: the stream is open until drop.
-        unsafe { libc::fflush(self.0) };
-    }
-}
-
-impl Drop for Log {
-    fn drop(&mut self) {
-        // SAFETY: opened by fopen and closed once.
+    /// Close a stream the compiler left open.
+    fn close(self) {
+        // SAFETY: opened by fopen, still open, and closed only here.
         unsafe { libc::fclose(self.0) };
     }
+
+    /// Never touch a stream the compiler closed, or may have.
+    fn give_up(self) {}
 }
 
 #[cfg(test)]

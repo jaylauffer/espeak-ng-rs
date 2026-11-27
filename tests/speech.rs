@@ -367,6 +367,22 @@ fn errors_say_what_is_wrong() {
 }
 
 #[test]
+fn every_compiler_writes_to_its_own_live_log_stream() {
+    // The phoneme compiler closes the stream it is given (as the C engine's
+    // does); the dictionary compiler's lines after it show that it got a
+    // stream of its own, not the closed one.
+    let log = std::fs::read_to_string(data().join("compile.log")).unwrap();
+    let at = |text: &str| {
+        log.find(text)
+            .unwrap_or_else(|| panic!("no {text:?} in {log}"))
+    };
+    assert!(at("intonation tunes: 0 errors") < at("Compiled phonemes: 0 errors"));
+    assert!(at("Compiled phonemes: 0 errors") < at("Using phonemetable: 'en'"));
+    assert!(at("Using phonemetable: 'en'") < at("en_rules"));
+    assert!(log.contains(" rules, "), "{log}");
+}
+
+#[test]
 fn languages_are_cmakes_list() {
     let cmake = std::fs::read_to_string(source_tree().join("cmake/data.cmake")).unwrap();
     let list = cmake
