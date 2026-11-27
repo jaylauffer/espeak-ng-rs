@@ -330,9 +330,10 @@ fn speaking_leaves_phonemes_unchanged() {
 fn voices_are_listed() {
     let voices = speaker("en").voices().unwrap();
     assert!(voices.len() > 100, "{} voices", voices.len());
+    // The engine writes identifiers with the platform's separator.
     let english = voices
         .iter()
-        .find(|v| v.identifier == "gmw/en")
+        .find(|v| v.identifier.replace('\\', "/") == "gmw/en")
         .expect("the English voice");
     assert!(english.languages.iter().any(|(name, _)| name == "en"));
 }

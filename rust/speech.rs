@@ -505,7 +505,9 @@ pub struct Clause {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Voice {
     pub name: String,
-    /// Its file under `espeak-ng-data/voices` or `lang`, such as `gmw/en-US`.
+    /// Its file under `espeak-ng-data/voices` or `lang`, such as `gmw/en-US`,
+    /// with the platform's path separator (`gmw\en-US` on Windows), as the C
+    /// engine gives it.
     pub identifier: String,
     /// The languages it speaks, most preferred (lowest priority) first, such
     /// as `("en-us", 2)`.
