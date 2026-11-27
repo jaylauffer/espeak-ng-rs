@@ -24,6 +24,16 @@ typedef struct {
  void (*set_speed)(sonicStream,float);
  void (*rescale)(int,int);
 } NativeWavegenConfig;
+#if USE_LIBSONIC
+/* The table's write takes const samples; libsonic's sonicWriteShortToStream
+ * (Debian's, for one) takes them non-const although it only copies them. A
+ * call through the other type is undefined, and GCC 15 (C23 by default)
+ * refuses the initialization. */
+static int SonicWrite(sonicStream stream, const short *samples, int count)
+{
+ return sonicWriteShortToStream(stream, (short *)samples, count);
+}
+#endif
 const NativeWavegenConfig espeak_rs_wavegen_config = {
  .features=USE_KLATT|(USE_MBROLA<<1)|(USE_LIBSONIC<<2)|(USE_SPEECHPLAYER<<4)
 #ifdef ARCH_BIG
@@ -35,7 +45,7 @@ const NativeWavegenConfig espeak_rs_wavegen_config = {
 #endif
 #if USE_LIBSONIC
  .create=sonicCreateStream,.destroy=sonicDestroyStream,.flush=sonicFlushStream,
- .read=sonicReadShortFromStream,.write=sonicWriteShortToStream,
+ .read=sonicReadShortFromStream,.write=SonicWrite,
  .get_speed=sonicGetSpeed,.set_speed=sonicSetSpeed,.rescale=RescaleEventSamples,
 #endif
 };
